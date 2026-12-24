@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="UTF-8">
+<title>Bouquet de Lys Féerique</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+background: #040307;
+display: flex;
+flex-direction: column;
+justify-content: center;
+align-items: center;
+min-height: 100vh;
+overflow: hidden;
+font-family: "Georgia", serif;
+}
+canvas {
+max-width: 100vw;
+max-height: 92vh;
+display: block;
+cursor: pointer;
+}
+.ui {
+position: fixed;
+bottom: 18px;
+display: flex;
+gap: 12px;
+align-items: center;
+}
+button {
+background: rgba(255, 232, 244, 0.1);
+border: 1px solid rgba(255, 210, 235, 0.35);
+color: #f9e8f1;
+padding: 8px 18px;
+border-radius: 999px;
+font-family: "Consolas", monospace;
+font-size: 13px;
+cursor: pointer;
+backdrop-filter: blur(6px);
+transition: background 0.2s, transform 0.2s;
+}
+button:hover {
+background: rgba(255, 210, 235, 0.22);
+transform: translateY(-1px);
+}
+</style>
+</head>
+<body>
+<canvas id="scene"></canvas>
+<div class="ui">
+<button id="replayBtn">↻ Refaire éclore</button>
+</div>
+
+<script>
+const canvas = document.getElementById("scene");
+const ctx = canvas.getContext("2d");
+
+const W = 900;
+const H = 1160;
+canvas.width = W;
+canvas.height = H;
+
+function easeOutCubic(x) {
+x = Math.max(0, Math.min(1, x));
+return 1 - Math.pow(1 - x, 3);
+}
+
+function easeInOutQuad(x) {
+x = Math.max(0, Math.min(1, x));
+return x < 0.5 ? 2 * x * x : 1 - Math.pow(-2 * x + 2, 2) / 2;
+}
+
+let seed = 108;
+function rand() {
+seed = (seed * 1664525 + 1013904223) % 4294967296;
+return seed / 4294967296;
+}
+
+const LILIES = [
+{ cx: W / 2, cy: 295, scale: 1.05, delay: 0.4, tilt: 0.00, stemCtrl: [W / 2 - 20, 615] },
+{ cx: W / 2 - 145, cy: 360, scale: 0.94, delay: 0.9, tilt: -0.28, stemCtrl: [W / 2 - 95, 645] },
+{ cx: W / 2 + 145, cy: 355, scale: 0.95, delay: 1.1, tilt: 0.28, stemCtrl: [W / 2 + 95, 640] },
+{ cx: W / 2 - 80, cy: 450, scale: 0.88, delay: 1.5, tilt: -0.15, stemCtrl: [W / 2 - 48, 695] },
+{ cx: W / 2 + 88, cy: 445, scale: 0.88, delay: 1.7, tilt: 0.16, stemCtrl: [W / 2 + 52, 690] },
+{ cx: W / 2 - 210, cy: 490, scale: 0.78, delay: 2.1, tilt: -0.45, stemCtrl: [W / 2 - 120, 720] },
+{ cx: W / 2 + 210, cy: 485, scale: 0.78, delay: 2.3, tilt: 0.44, stemCtrl: [W / 2 + 120, 715] }
+];
+
+const SPARKLES = Array.from({ length: 90 }, () => ({
+x: rand() * W,
+y: rand() * H,
+r: 0.8 + rand() * 2.4,
+vy: 0.12 + rand() * 0.28,
+drift: 8 + rand() * 18,
+phase: rand() * Math.PI * 2,
+color: rand() > 0.35 ? "#b8ffcf" : "#ffaad6"
+}));
+
+const LEAVES = [
+{ angle: -0.95, len: 260, w: 34, side: -1 },
+{ angle: -0.62, len: 310, w: 38, side: -1 },
+{ angle: -0.30, len: 240, w: 28, side: -1 },
+{ angle: 0.32, len: 245, w: 28, side: 1 },
+{ angle: 0.64, len: 315, w: 38, side: 1 },
+{ angle: 0.96, len: 255, w: 34, side: 1 }
+];
+
+const BASE_X = W / 2;
+const BASE_Y = 900;
+
+function drawStem(lily, tSec) {
+const grow = easeOutCubic((tSec - lily.delay * 0.3) / 1.4);
+if (grow <= 0.01) return;
+
+const grad = ctx.createLinearGradient(BASE_X, BASE_Y, lily.cx, lily.cy);
+grad.addColorStop(0, "#1d3b22");
+grad.addColorStop(0.6, "#3b6e3c");
+grad.addColorStop(1, "#629c57");
+
+ctx.save();
+ctx.strokeStyle = grad;
+ctx.lineWidth = 7 * lily.scale;
+ctx.lineCap = "round";
+ctx.beginPath();
+
+const steps = 32;
+for (let i = 0; i <= steps; i++) {
+const u = (i / steps) * grow;
+const inv = 1 - u;
+const x = inv * inv * BASE_X + 2 * inv * u * lily.stemCtrl[0] + u * u * lily.cx;
+const y = inv * inv * BASE_Y + 2 * inv * u * lily.stemCtrl[1] + u * u * lily.cy;
+if (i === 0) ctx.moveTo(x, y);
+else ctx.lineTo(x, y);
+}
+ctx.stroke();
+ctx.restore();
+}
+
+function drawLeaf(leaf, tSec) {
+const grow = easeOutCubic((tSec - 0.1) / 1.6);
+if (grow <= 0.02) return;
+
+ctx.save();
+ctx.translate(BASE_X, 765);
+ctx.rotate(leaf.angle);
+
+const len = leaf.len * grow;
+const w = leaf.w * (0.6 + 0.4 * grow);
+
+const grad = ctx.createLinearGradient(0, 0, 0, -len);
+grad.addColorStop(0, "#172d1a");
+grad.addColorStop(0.5, "#2f5d32");
+grad.addColorStop(1, "#639656");
+
+ctx.fillStyle = grad;
+ctx.shadowColor = "rgba(80, 145, 75, 0.25)";
+ctx.shadowBlur = 10;
+
+ctx.beginPath();
+ctx.moveTo(0, 0);
+ctx.bezierCurveTo(-w, -len * 0.35, -w * 0.55, -len * 0.78, 0, -len);
+ctx.bezierCurveTo(w * 0.55, -len * 0.78, w, -len * 0.35, 0, 0);
+ctx.closePath();
+ctx.fill();
+
+ctx.strokeStyle = "rgba(180, 225, 160, 0.28)";
+ctx.lineWidth = 1.2;
+ctx.beginPath();
+ctx.moveTo(0, 0);
+ctx.lineTo(0, -len * 0.94);
+ctx.stroke();
+ctx.restore();
+}
+
+function drawLilyPetal(len, width, bloom, layerIndex, angle) {
+ctx.save();
+ctx.rotate(angle);
+
+const openScale = 0.22 + 0.78 * bloom;
+const l = len * openScale;
+const w = width * (0.35 + 0.65 * bloom);
+
+const grad = ctx.createLinearGradient(0, 0, 0, -l);
+if (layerIndex === 0) {
+grad.addColorStop(0.0, "#c8db8c");
+grad.addColorStop(0.2, "#f0dfe8");
+grad.addColorStop(0.65, "#f5eef4");
+grad.addColorStop(1.0, "#e2a4bf");
+} else {
+grad.addColorStop(0.0, "#dce89a");
+grad.addColorStop(0.18, "#fff2f6");
+grad.addColorStop(0.62, "#ffffff");
+grad.addColorStop(1.0, "#f2a9c8");
+}
+
+ctx.fillStyle = grad;
+ctx.shadowColor = "rgba(255, 200, 225, 0.42)";
+ctx.shadowBlur = 16 * bloom;
+
+ctx.beginPath();
+ctx.moveTo(0, 0);
+ctx.bezierCurveTo(-w * 1.15, -l * 0.28, -w * 0.85, -l * 0.76, 0, -l);
+ctx.bezierCurveTo(w * 0.85, -l * 0.76, w * 1.15, -l * 0.28, 0, 0);
+ctx.closePath();
+ctx.fill();
+
+ctx.strokeStyle = "rgba(255, 240, 248, 0.55)";
+ctx.lineWidth = 0.9;
+ctx.stroke();
+
+ctx.shadowBlur = 0;
+ctx.strokeStyle = "rgba(220, 140, 175, 0.35)";
+ctx.lineWidth = 1.1;
+ctx.beginPath();
+ctx.moveTo(0, -l * 0.04);
+ctx.lineTo(0, -l * 0.92);
+ctx.stroke();
+
+ctx.strokeStyle = "rgba(225, 165, 190, 0.18)";
+ctx.lineWidth = 0.7;
+for (let v = 1; v <= 3; v++) {
+const yy = -l * (0.18 + v * 0.16);
+const span = w * (0.52 - v * 0.08);
+ctx.beginPath();
+ctx.moveTo(0, yy + 10);
+ctx.quadraticCurveTo(-span * 0.55, yy, -span, yy - 12);
+ctx.moveTo(0, yy + 10);
+ctx.quadraticCurveTo(span * 0.55, yy, span, yy - 12);
+ctx.stroke();
+}
+
+if (bloom > 0.35) {
+ctx.fillStyle = "rgba(186, 52, 98, 0.55)";
+const dots = [
+[-w * 0.18, -l * 0.26], [w * 0.20, -l * 0.28],
+[-w * 0.10, -l * 0.36], [w * 0.12, -l * 0.38],
+[0, -l * 0.22], [-w * 0.24, -l * 0.33], [w * 0.24, -l * 0.32]
+];
+dots.forEach(([dx, dy]) => {
+ctx.beginPath();
+ctx.arc(dx, dy, 1.35 * bloom, 0, Math.PI * 2);
+ctx.fill();
+});
+}
+
+ctx.restore();
+}
+
+function drawLilyBloom(lily, tSec) {
+const progress = (tSec - lily.delay) / 2.8;
+if (progress <= 0) return;
+
+const bloom = easeInOutQuad(Math.min(1, progress));
+const gentleSway = Math.sin(tSec * 1.15 + lily.delay * 2) * 0.035;
+
+ctx.save();
+ctx.translate(lily.cx, lily.cy);
+ctx.rotate(lily.tilt + gentleSway);
+ctx.scale(lily.scale, lily.scale);
+
+const aura = ctx.createRadialGradient(0, 0, 5, 0, 0, 115 * bloom);
+aura.addColorStop(0, `rgba(255, 232, 244, ${0.28 * bloom})`);
+aura.addColorStop(0.6, `rgba(235, 165, 215, ${0.1 * bloom})`);
+aura.addColorStop(1, "rgba(0, 0, 0, 0)");
+ctx.fillStyle = aura;
+ctx.beginPath();
+ctx.arc(0, 0, 115 * bloom, 0, Math.PI * 2);
+ctx.fill();
+
+for (let i = 0; i < 3; i++) {
+const baseAngle = (i * Math.PI * 2) / 3 + Math.PI / 3;
+drawLilyPetal(108, 30, bloom, 0, baseAngle);
+}
+
+for (let i = 0; i < 3; i++) {
+const baseAngle = (i * Math.PI * 2) / 3;
+drawLilyPetal(116, 33, bloom, 1, baseAngle);
+}
+
+if (bloom > 0.28) {
+const stBloom = (bloom - 0.28) / 0.72;
+for (let i = 0; i < 6; i++) {
+const a = (i * Math.PI * 2) / 6 + 0.25;
+const r = 42 * stBloom;
+const sx = Math.cos(a) * r;
+const sy = Math.sin(a) * r;
+
+ctx.strokeStyle = "#f2eed2";
+ctx.lineWidth = 1.6;
+ctx.beginPath();
+ctx.moveTo(0, 0);
+ctx.quadraticCurveTo(sx * 0.45, sy * 0.45 - 6, sx, sy);
+ctx.stroke();
+
+ctx.save();
+ctx.translate(sx, sy);
+ctx.rotate(a + Math.PI / 2);
+ctx.fillStyle = "#e8a435";
+ctx.shadowColor = "#ffd87a";
+ctx.shadowBlur = 10;
+ctx.beginPath();
+ctx.ellipse(0, 0, 6.2 * stBloom, 2.8 * stBloom, 0, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+}
+
+ctx.save();
+ctx.fillStyle = "#e2f0a8";
+ctx.shadowColor = "#fff8d6";
+ctx.shadowBlur = 12;
+ctx.beginPath();
+ctx.arc(0, 0, 5.2 * stBloom, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+}
+
+ctx.restore();
+}
+
+function drawRibbon() {
+const cy = 765;
+ctx.save();
+ctx.shadowColor = "rgba(255, 175, 210, 0.5)";
+ctx.shadowBlur = 14;
+
+const bandGrad = ctx.createLinearGradient(BASE_X - 42, cy, BASE_X + 42, cy);
+bandGrad.addColorStop(0, "#75c98a");
+bandGrad.addColorStop(0.5, "#ffc2de");
+bandGrad.addColorStop(1, "#75c98a");
+ctx.fillStyle = bandGrad;
+ctx.beginPath();
+ctx.roundRect(BASE_X - 42, cy - 10, 84, 20, 8);
+ctx.fill();
+
+ctx.strokeStyle = "#ff9ec9";
+ctx.lineWidth = 10;
+ctx.lineCap = "round";
+ctx.beginPath();
+ctx.ellipse(BASE_X - 38, cy + 4, 30, 14, -0.35, 0, Math.PI * 2);
+ctx.stroke();
+ctx.beginPath();
+ctx.ellipse(BASE_X + 38, cy + 4, 30, 14, 0.35, 0, Math.PI * 2);
+ctx.stroke();
+
+ctx.lineWidth = 9;
+ctx.beginPath();
+ctx.moveTo(BASE_X - 10, cy + 8);
+ctx.bezierCurveTo(BASE_X - 28, cy + 65, BASE_X - 48, cy + 110, BASE_X - 64, cy + 145);
+ctx.moveTo(BASE_X + 10, cy + 8);
+ctx.bezierCurveTo(BASE_X + 28, cy + 65, BASE_X + 48, cy + 110, BASE_X + 64, cy + 145);
+ctx.stroke();
+
+ctx.restore();
+}
+
+// Messages « Joyeux Noël » et « Joyeux anniversaire » en vert et rose
+function drawGreetings(tSec) {
+const appear = easeOutCubic((tSec - 1.2) / 1.4);
+if (appear <= 0.01) return;
+
+const shimmer = 0.88 + 0.12 * Math.sin(tSec * 2.0);
+
+ctx.save();
+ctx.globalAlpha = appear * shimmer;
+ctx.textAlign = "center";
+ctx.textBaseline = "middle";
+
+// 1. Joyeux Noël (dégradé vert tendre -> rose lumineux)
+const gradNoel = ctx.createLinearGradient(W / 2 - 220, 0, W / 2 + 220, 0);
+gradNoel.addColorStop(0.0, "#6ee798");
+gradNoel.addColorStop(0.5, "#b7f7c9");
+gradNoel.addColorStop(1.0, "#ff9acb");
+
+ctx.font = "italic bold 38px Georgia, serif";
+ctx.fillStyle = gradNoel;
+ctx.shadowColor = "rgba(140, 245, 175, 0.55)";
+ctx.shadowBlur = 18;
+ctx.fillText("✦ Joyeux Noël ✦", W / 2, 1005);
+
+// 2. Joyeux anniversaire (dégradé rose vif -> vert émeraude doux)
+const gradAnniv = ctx.createLinearGradient(W / 2 - 260, 0, W / 2 + 260, 0);
+gradAnniv.addColorStop(0.0, "#ff8ec4");
+gradAnniv.addColorStop(0.5, "#ffcce3");
+gradAnniv.addColorStop(1.0, "#7ce89e");
+
+ctx.font = "italic bold 40px Georgia, serif";
+ctx.fillStyle = gradAnniv;
+ctx.shadowColor = "rgba(255, 145, 200, 0.58)";
+ctx.shadowBlur = 20;
+ctx.fillText("✦ Joyeux anniversaire ✦", W / 2, 1058);
+
+ctx.restore();
+}
+
+let startTime = performance.now();
+
+function render(now) {
+const tSec = (now - startTime) * 0.001;
+
+ctx.fillStyle = "#040307";
+ctx.fillRect(0, 0, W, H);
+
+const bgHalo = ctx.createRadialGradient(W / 2, 430, 40, W / 2, 470, 500);
+bgHalo.addColorStop(0, "rgba(218, 165, 225, 0.16)");
+bgHalo.addColorStop(0.5, "rgba(110, 68, 130, 0.07)");
+bgHalo.addColorStop(1, "rgba(4, 3, 7, 0)");
+ctx.fillStyle = bgHalo;
+ctx.fillRect(0, 0, W, H);
+
+LEAVES.forEach((leaf) => drawLeaf(leaf, tSec));
+LILIES.forEach((lily) => drawStem(lily, tSec));
+drawRibbon();
+LILIES.forEach((lily) => drawLilyBloom(lily, tSec));
+drawGreetings(tSec);
+
+SPARKLES.forEach((s) => {
+s.y -= s.vy;
+if (s.y < -10) s.y = H + 10;
+const alpha = 0.25 + 0.75 * Math.abs(Math.sin(tSec * 1.4 + s.phase));
+const x = s.x + Math.sin(tSec * 0.9 + s.phase) * s.drift;
+
+ctx.save();
+ctx.globalAlpha = alpha;
+ctx.fillStyle = s.color;
+ctx.shadowColor = s.color;
+ctx.shadowBlur = 12;
+ctx.beginPath();
+ctx.arc(x, s.y, s.r, 0, Math.PI * 2);
+ctx.fill();
+ctx.restore();
+});
+
+requestAnimationFrame(render);
+}
+
+function replay() {
+startTime = performance.now();
+}
+
+document.getElementById("replayBtn").addEventListener("click", replay);
+canvas.addEventListener("click", replay);
+
+requestAnimationFrame(render);
+</script>
+</body>
+</html>
